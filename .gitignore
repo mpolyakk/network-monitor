@@ -1,0 +1,45 @@
+# Go
+/bin
+/obj
+/*.exe
+/*.dll
+/*.so
+/*.dylib
+/*.test
+/*.prof
+*.log
+*.out
+*.lock
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Environment
+.env
+*.env
+env.local
+
+# Docker
+!.dockerignore
+!Dockerfile
+!Dockerfile.*
+docker-compose.override.yml
+
+# Database
+*.sql.dump
+*.backup
+
+# Frontend build
+web/static/dist/
+web/static/node_modules/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local binaries
+/vendor
+/bin

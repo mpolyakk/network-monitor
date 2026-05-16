@@ -1,0 +1,174 @@
+services:
+  timescale:
+    image: timescale/timescaledb:latest-pg15
+    container_name: network-monitor-timescale
+    environment:
+      POSTGRES_USER: monitor
+      POSTGRES_PASSWORD: dev
+      POSTGRES_DB: metrics
+    ports:
+      - "5432:5432"
+    volumes:
+      - ts_data:/var/lib/postgresql/data
+      - ./migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U monitor -d metrics -h 127.0.0.1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - monitor-net
+    restart: unless-stopped
+
+  collector:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: network-monitor-collector
+    ports:
+      - "8080:8080"
+      - "9090:9090"
+    environment:
+      DB_DSN: postgres://monitor:dev@timescale:5432/metrics?sslmode=disable
+      PORT: :8080
+      METRICS_PORT: ":9090"
+      BATCH_INTERVAL: 500ms
+      BATCH_SIZE: 100
+      DEV_MODE: "true"
+    working_dir: /app
+    volumes:
+      - ./web:/app/web:ro
+    depends_on:
+      timescale:
+        condition: service_healthy
+    networks:
+      - monitor-net
+    restart: unless-stopped
+    labels:
+      prometheus.scrape: "true"
+      prometheus.port: "9090"
+      prometheus.job: "collector"
+
+  # Агент 1: публичные API 
+  agent-api:
+    build:
+      context: .
+      dockerfile: Dockerfile.agent
+    container_name: network-monitor-agent-api
+    environment:
+      AGENT_ID: "agent-api"
+      # 🔑 ЯВНО указываем URL коллектора внутри Docker-сети
+      COLLECTOR_URL: "http://collector:8080/api/v1/ingest"
+      TARGETS: "https://httpbin.org/get,https://ya.ru,https://www.aviasales.ru/"
+      PROBE_INTERVAL: "5s"
+      WORKER_POOL_SIZE: "5"
+      TIMEOUT_MS: "3000"
+    depends_on:
+      collector:
+        condition: service_started
+    networks:
+      - monitor-net
+    restart: unless-stopped
+    labels:
+      prometheus.scrape: "true"
+      prometheus.port: "9090"
+      prometheus.path: "/metrics"
+      prometheus.job: "agent"
+
+  # Агент 2: внутренние сервисы (через host.docker.internal для доступа к хосту)
+  agent-internal:
+    build:
+      context: .
+      dockerfile: Dockerfile.agent
+    container_name: network-monitor-agent-internal
+    environment:
+      AGENT_ID: "agent-internal"
+      # Тот же коллектор, но мониторим сервисы на хосте
+      COLLECTOR_URL: "http://collector:8080/api/v1/ingest"
+      TARGETS: "http://host.docker.internal:8080/healthz,http://host.docker.internal:3000/ping"
+      PROBE_INTERVAL: "5s"
+      WORKER_POOL_SIZE: "5"
+      TIMEOUT_MS: "3000"
+    depends_on:
+      collector:
+        condition: service_started
+    networks:
+      - monitor-net
+    restart: unless-stopped
+    labels:
+      prometheus.scrape: "true"
+      prometheus.port: "9090"
+      prometheus.path: "/metrics"
+      prometheus.job: "agent"
+
+  # Агент 3: сторонние зависимости
+  agent-vendors:
+    build:
+      context: .
+      dockerfile: Dockerfile.agent
+    container_name: network-monitor-agent-vendors
+    environment:
+      AGENT_ID: "agent-vendors"
+      COLLECTOR_URL: "http://collector:8080/api/v1/ingest"
+      TARGETS: "https://stripe.com,https://sendgrid.com,https://cdn.jsdelivr.net"
+      PROBE_INTERVAL: "5s"
+      WORKER_POOL_SIZE: "5"
+      TIMEOUT_MS: "3000"
+    depends_on:
+      collector:
+        condition: service_started
+    networks:
+      - monitor-net
+    restart: unless-stopped
+    labels:
+      prometheus.scrape: "true"
+      prometheus.port: "9090"
+      prometheus.path: "/metrics"
+      prometheus.job: "agent"
+
+  # Prometheus (настроен для Windows)
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: network-monitor-prometheus
+    ports:
+      - "9092:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.enable-lifecycle'
+    networks:
+      - monitor-net
+    restart: unless-stopped
+    depends_on:
+      - collector
+
+  # Grafana 
+  grafana:
+    image: grafana/grafana:latest
+    container_name: network-monitor-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin123
+      - GF_INSTALL_PLUGINS=grafana-clock-panel,grafana-simple-json-datasource
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    networks:
+      - monitor-net
+    restart: unless-stopped
+
+volumes:
+  ts_data:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  monitor-net:
+    driver: bridge
+    name: network-monitor-net

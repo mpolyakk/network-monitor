@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Network Monitor - Uptime/Latency Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" defer></script>
+    <link rel="stylesheet" href="/static/styles.css">
+    <script src="/static/main.js" defer></script>
+</head>
+
+<body>
+    <header class="header">
+        <div class="header-left">
+            <span class="logo">📊</span>
+            <h1>Network Monitor</h1>
+        </div>
+        <div id="connection-status" class="status-indicator disconnected">
+            <span class="dot"></span>
+            <span id="status-text">Отключено</span>
+        </div>
+    </header>
+
+    <main class="dashboard">
+        <!-- Карточки сервисов (метрики) -->
+        <section id="services-grid" class="services-grid">
+            <div class="loading">Загрузка сервисов...</div>
+        </section>
+
+        <!-- Графики для каждого сервиса -->
+        <section id="charts-grid" class="charts-grid">
+            <h2>📈 Графики latency по сервисам</h2>
+            <div id="charts-container" class="charts-container">
+                <!-- Графики будут добавлены динамически -->
+            </div>
+        </section>
+    </main>
+
+    <footer class="footer">
+        <p>Real-time monitoring • WebSocket + Go backend • v1.1</p>
+    </footer>
+</body>
+
+</html>

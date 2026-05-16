@@ -1,0 +1,53 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    monitor: 'network-monitor'
+
+scrape_configs:
+  # Коллектор (отдельный job — статический)
+  - job_name: 'collector'
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['collector:9090']
+        labels:
+          component: 'collector'
+    scrape_interval: 10s
+
+  # Агенты: Docker Service Discovery (только агенты, НЕ коллектор!)
+  - job_name: 'agent-docker-sd'
+    metrics_path: /metrics  # По умолчанию /metrics для всех
+    docker_sd_configs:
+      - host: tcp://host.docker.internal:2375  # Windows Docker Desktop
+        refresh_interval: 15s
+        filters:
+          - name: label
+            values: ["prometheus.scrape=true"]
+          # ИСКЛЮЧАЕМ коллектор по имени контейнера
+          - name: name
+            values: ["network-monitor-agent-.*"]  # только контейнеры, начинающиеся с agent-
+    relabel_configs:
+      # Имя контейнера → метка `container`
+      - source_labels: [__meta_docker_container_name]
+        regex: '/(.*)'
+        target_label: container
+      # Устанавливаем metrics_path из метки (если есть)
+      - source_labels: [__meta_docker_container_label_prometheus_path]
+        target_label: __metrics_path__
+        regex: (.+)
+        replacement: /metrics  # fallback на /metrics
+      # Внутренний IP:порт
+      - source_labels: [__meta_docker_network_ip]
+        target_label: __address__
+        replacement: '${1}:9090'
+      # Job name из метки
+      - source_labels: [__meta_docker_container_label_prometheus_job]
+        target_label: job
+      # AGENT_ID из env
+      - source_labels: [__meta_docker_container_env_AGENT_ID]
+        target_label: agent_id
+
+  # Сам Prometheus (само-мониторинг)
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
